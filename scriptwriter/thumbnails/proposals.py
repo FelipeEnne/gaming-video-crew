@@ -6,7 +6,9 @@ import json
 import re
 from typing import Any
 
-REQUIRED_FIELDS = {"title", "inspiration", "prompt"}
+from scriptwriter.language import detect_output_language
+
+REQUIRED_FIELDS = {"title", "inspiration", "prompt", "overlay_text"}
 
 
 def _result_text(result: Any) -> str:
@@ -19,7 +21,7 @@ def _result_text(result: Any) -> str:
     return text
 
 
-def parse_proposals(result: Any) -> list[dict[str, str]]:
+def parse_proposals(result: Any, *, language: str | None = None) -> list[dict[str, str]]:
     """Parse a CrewAI result and require exactly three complete proposals."""
     try:
         proposals = json.loads(_result_text(result))
@@ -32,11 +34,17 @@ def parse_proposals(result: Any) -> list[dict[str, str]]:
     for index, proposal in enumerate(proposals, start=1):
         if not isinstance(proposal, dict) or set(proposal) != REQUIRED_FIELDS:
             raise ValueError(
-                f"Thumbnail proposal {index} must contain exactly title, inspiration, and prompt."
+                f"Thumbnail proposal {index} must contain exactly title, inspiration, prompt, and overlay_text."
             )
         if any(not isinstance(proposal[field], str) or not proposal[field].strip() for field in REQUIRED_FIELDS):
             raise ValueError(f"Thumbnail proposal {index} has an empty or invalid field.")
-        normalized.append({field: proposal[field].strip() for field in ("title", "inspiration", "prompt")})
+        normalized.append({field: proposal[field].strip() for field in ("title", "inspiration", "prompt", "overlay_text")})
+
+    if language is not None:
+        for index, proposal in enumerate(normalized, start=1):
+            for field in ("title", "inspiration", "prompt", "overlay_text"):
+                if detect_output_language(proposal[field]) != language:
+                    raise ValueError(f"Thumbnail proposal {index} {field} must be in {language}.")
 
     if len({item["prompt"].casefold() for item in normalized}) != 3:
         raise ValueError("Thumbnail proposals must use three distinct visual prompts.")

@@ -13,6 +13,7 @@ from scriptwriter import cli
 from scriptwriter.reviewer.crew import build_reviewer_crew
 from scriptwriter.reviewer.document import parse_review
 from scriptwriter.reviewer.workflow import review_package
+from scriptwriter.game_evidence import GameEvidence, evidence_to_dict
 from unittest.mock import patch
 
 
@@ -29,24 +30,35 @@ Consideramos inovação, recepção crítica e opinião dos jogadores.
 
 ### 1. Jogo Um
 Data de lançamento: 2026-01-10
-Uma aventura memorável.
-Fonte: [Anúncio oficial](https://example.com/game-one)
+Status de lançamento: Full release
+Evidência da data na loja: Jan 10, 2026
+Descrição do gameplay: Uma aventura memorável.
+Fonte: [Página Steam](https://example.com/game-one)
 
 ### 2. Jogo Dois
 Data de lançamento: 2026-02-10
-Um mundo visualmente marcante.
-Fonte: [Anúncio oficial](https://example.com/game-two)
+Status de lançamento: Early Access
+Evidência da data na loja: Feb 10, 2026
+Descrição do gameplay: Um mundo visualmente marcante.
+Fonte: [Página Steam](https://example.com/game-two)
 
 ### 3. Jogo Três
 Data de lançamento: 2026-03-10
-Mecânicas inventivas fazem a diferença.
-Fonte: [Anúncio oficial](https://example.com/game-three)
+Status de lançamento: Full release
+Evidência da data na loja: Mar 10, 2026
+Descrição do gameplay: Mecânicas inventivas fazem a diferença.
+Fonte: [Página Steam](https://example.com/game-three)
 
 ## Fontes
 - [Jogo Um](https://example.com/game-one)
 - [Jogo Dois](https://example.com/game-two)
 - [Jogo Três](https://example.com/game-three)
 """
+GAME_EVIDENCE = [
+    GameEvidence("Jogo Um", "2026-01-10", "Full release", "Uma aventura memorável.", "https://example.com/game-one", "Jan 10, 2026", "https://example.com/editorial-one"),
+    GameEvidence("Jogo Dois", "2026-02-10", "Early Access", "Um mundo visualmente marcante.", "https://example.com/game-two", "Feb 10, 2026", "https://example.com/editorial-two"),
+    GameEvidence("Jogo Três", "2026-03-10", "Full release", "Mecânicas inventivas fazem a diferença.", "https://example.com/game-three", "Mar 10, 2026", "https://example.com/editorial-three"),
+]
 VISUAL_ANALYSIS = "A opção dois tem um portal brilhante no centro e alto contraste."
 REVIEW = {
     "revised_script": SCRIPT.replace("Qual jogo marcou seu ano?", "Qual jogo definiu este ano?").strip(),
@@ -112,6 +124,9 @@ class ReviewerTests(unittest.TestCase):
         self.thumbnail_dir.mkdir(parents=True)
         self.script_path = self.output_dir / "script.md"
         self.script_path.write_text(SCRIPT, encoding="utf-8")
+        (self.output_dir / "game_evidence.json").write_text(
+            json.dumps([evidence_to_dict(item) for item in GAME_EVIDENCE]), encoding="utf-8"
+        )
         self.manifest = []
         for index, title in enumerate(("O grande vencedor", "Dois mundos", "A jornada épica"), start=1):
             image_path = self.thumbnail_dir / f"thumbnail-{index:02d}.png"
@@ -122,6 +137,7 @@ class ReviewerTests(unittest.TestCase):
                     "title": title,
                     "inspiration": f"Ideia {index} do roteiro",
                     "prompt": f"Prompt visual {index}",
+                    "overlay_text": f"Jogo {index}",
                 }
             )
         self.manifest_path = self.thumbnail_dir / "manifest.json"
@@ -165,7 +181,7 @@ class ReviewerTests(unittest.TestCase):
             self.assertTrue(base64.b64decode(image["image_url"].split(",", 1)[1]))
         self.assertEqual(crew.inputs["visual_analysis"], VISUAL_ANALYSIS)
         self.assertEqual(crew.inputs["language"], "Brazilian Portuguese")
-        self.assertIn("Preserve its verified facts", crew.task.config["description"])
+        self.assertIn("Preserve every verified game name", crew.task.config["description"])
         self.assertIn("legibility", crew.task.config["description"])
 
         final_text = output_path.read_text(encoding="utf-8")
@@ -196,6 +212,21 @@ class ReviewerTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Reviewer removed game name"):
             parse_review(json.dumps(invalid_review, ensure_ascii=False), self.manifest, SCRIPT)
 
+    def test_reviewer_cannot_change_the_verified_steam_release_date(self):
+        revised = SCRIPT.replace("2026-01-10", "2026-04-20")
+        invalid_review = {
+            "revised_script": revised,
+            "selected_image_path": self.manifest[1]["path"],
+            "reason": "A imagem mostra um ponto focal claro.",
+        }
+        with self.assertRaisesRegex(ValueError, "Release date mismatch for Jogo Um"):
+            parse_review(
+                json.dumps(invalid_review, ensure_ascii=False),
+                self.manifest,
+                SCRIPT,
+                game_evidence=GAME_EVIDENCE,
+            )
+
     def test_full_cli_runs_scriptwriter_then_thumbnail_designer_then_reviewer(self):
         events = []
 
@@ -205,12 +236,12 @@ class ReviewerTests(unittest.TestCase):
                 self.inputs = inputs
                 return SCRIPT
 
-        def make_thumbnails(*, script_path):
+        def make_thumbnails(*, script_path, language):
             self.assertTrue(script_path.is_file())
             events.append("thumbnail_designer")
             return []
 
-        def review(*, script_path):
+        def review(*, script_path, language):
             self.assertTrue(script_path.is_file())
             events.append("reviewer")
             return self.output_dir / "final.md"
@@ -229,6 +260,13 @@ class ReviewerTests(unittest.TestCase):
                         {"title": "Jogo Dois", "link": "https://example.com/game-two", "snippet": "Data de lançamento 2026-02-10"},
                         {"title": "Jogo Três", "link": "https://example.com/game-three", "snippet": "Data de lançamento 2026-03-10"},
                     ],
+                    candidate_provider=lambda topic, results: {"games": [
+                        {"name": item.name, "editorial_source_url": results[index]["link"]}
+                        for index, item in enumerate(GAME_EVIDENCE)
+                    ]},
+                    game_evidence_provider=lambda candidate: next(
+                        item for item in GAME_EVIDENCE if item.name == candidate["name"]
+                    ),
                 )
 
         self.assertEqual(exit_code, 0)

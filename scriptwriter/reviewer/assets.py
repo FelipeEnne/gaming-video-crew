@@ -38,7 +38,7 @@ def load_review_assets(
         if not isinstance(item, dict):
             raise ValueError(f"Thumbnail manifest entry {index} must be an object.")
         if any(not isinstance(item.get(field), str) or not item[field].strip() for field in (
-            "path", "title", "inspiration", "prompt"
+            "path", "title", "inspiration", "prompt", "overlay_text"
         )):
             raise ValueError(f"Thumbnail manifest entry {index} is missing required metadata.")
         if item["path"] in seen_paths:

@@ -35,14 +35,16 @@ def build_thumbnail_crew(
     task = task_class(
         description=(
             "Read the complete video script below and return exactly three thumbnail proposals.\n\n"
+            "OUTPUT LANGUAGE: {language}. Use this language for every title, visual prompt, and "
+            "any words that should appear in an image. Never put Portuguese text in an English image.\n\n"
             "SCRIPT:\n{script}\n\n"
             "Return only a valid JSON array containing exactly three objects. Each object must have "
-            "exactly these string fields: title, inspiration, prompt. All three fields must use "
-            "the same language as the script; use natural Brazilian Portuguese for a Portuguese "
-            "script and natural English for an English script. The title must be short. Inspiration "
+            "exactly these string fields: title, inspiration, prompt, overlay_text. All four fields must use "
+            "the OUTPUT LANGUAGE. Do not infer the language from examples or prior outputs. "
+            "The title must be short. Inspiration "
             "must quote or clearly identify the script passage or idea that inspired the image. "
-            "Prompt must be a detailed visual prompt, and any visible words in the image must use "
-            "the script's language.\n\n"
+            "Prompt must be a detailed visual prompt. overlay_text must contain the exact words "
+            "to render in the image, or the localized word for none if the image should contain no text.\n\n"
             "Make the three compositions visibly different (for example, a dramatic close-up, a "
             "split composition, and a cinematic wide scene). Every prompt must identify one clear "
             "dominant focal point, describe foreground/background placement, and specify a 16:9 "
@@ -50,7 +52,7 @@ def build_thumbnail_crew(
         ),
         expected_output=(
             "Only a valid JSON array with exactly three objects. Every object has exactly the "
-            "string fields title, inspiration, and prompt in the script's language; titles are short; "
+            "string fields title, inspiration, prompt, and overlay_text in OUTPUT LANGUAGE; titles are short; "
             "prompts describe distinct 16:9 compositions with a clear focal point."
         ),
         agent=designer,

@@ -8,6 +8,8 @@ import os
 import re
 from typing import Any
 
+from scriptwriter.game_evidence import GameEvidence, fetch_steam_app_details, steam_app_id
+
 
 class SerperSearchError(RuntimeError):
     """A Serper failure with an optional HTTP status and safe diagnostic."""
@@ -118,3 +120,60 @@ def validate_useful_results(results: Any, topic: str) -> list[dict[str, str]]:
             f"Serper returned fewer than {minimum_results} useful sources for this topic."
         )
     return normalized
+
+
+def parse_game_candidates(raw: Any, editorial_results: list[dict[str, str]]) -> list[dict[str, str]]:
+    """Accept only candidate names traceable to one of the editorial search results."""
+    text = getattr(raw, "raw", raw)
+    text = str(text).strip()
+    text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text, flags=re.IGNORECASE).strip()
+    try:
+        payload = raw if isinstance(raw, dict) else json.loads(text)
+    except json.JSONDecodeError as error:
+        raise SerperSearchError("Candidate discovery did not return valid JSON.") from error
+    if isinstance(payload, list):
+        payload = {"games": payload}
+    if not isinstance(payload, dict) or not isinstance(payload.get("games"), list):
+        raise SerperSearchError("Candidate discovery did not return a games list.")
+    editorial_urls = {item["link"] for item in editorial_results}
+    candidates: list[dict[str, str]] = []
+    seen: set[str] = set()
+    for item in payload["games"][:10]:
+        if not isinstance(item, dict):
+            continue
+        name = item.get("name")
+        source = item.get("editorial_source_url")
+        if not isinstance(name, str) or not name.strip() or source not in editorial_urls:
+            continue
+        key = re.sub(r"[^a-z0-9]+", "", name.casefold())
+        if key and key not in seen:
+            candidates.append({"name": name.strip(), "editorial_source_url": source})
+            seen.add(key)
+    if len(candidates) < 3:
+        raise SerperSearchError("Editorial research did not produce at least three traceable game candidates.")
+    return candidates
+
+
+def steam_evidence_for_candidate(search_tool: Any, candidate: dict[str, str]) -> GameEvidence:
+    """Resolve a candidate to its specific Steam page and extract page facts."""
+    results = search_with_serper(
+        search_tool,
+        f'site:store.steampowered.com/app/ "{candidate["name"]}" Steam game',
+    )
+    urls: list[str] = []
+    for result in results:
+        app_id = steam_app_id(result["link"])
+        if app_id:
+            url = f"https://store.steampowered.com/app/{app_id}/"
+            if url not in urls:
+                urls.append(url)
+    for url in urls:
+        try:
+            return fetch_steam_app_details(
+                source_url=url,
+                candidate_name=candidate["name"],
+                editorial_source_url=candidate["editorial_source_url"],
+            )
+        except (OSError, ValueError, json.JSONDecodeError):
+            continue
+    raise SerperSearchError(f"No matching Steam game page with verified release data for {candidate['name']}.")

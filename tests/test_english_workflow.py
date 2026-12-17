@@ -13,6 +13,7 @@ from scriptwriter.reviewer.workflow import review_package
 from scriptwriter.thumbnails.crew import build_thumbnail_crew
 from scriptwriter.thumbnails.generator import generate_thumbnails
 from scriptwriter.cli import run_script
+from scriptwriter.game_evidence import GameEvidence
 
 
 TOPIC = "Best Games of 2026"
@@ -21,6 +22,15 @@ SEARCH_RESULTS = [
     {"title": f"Game One date {TODAY}", "link": "https://example.com/one", "snippet": "Game One released on 2026-01-10."},
     {"title": f"Game Two date {TODAY}", "link": "https://example.com/two", "snippet": "Game Two released on 2026-02-10."},
     {"title": f"Game Three date {TODAY}", "link": "https://example.com/three", "snippet": "Game Three released on 2026-03-10."},
+]
+EVIDENCE = [
+    GameEvidence("Game One", "2026-01-10", "Full release", "A tactical adventure.", "https://store.steampowered.com/app/1001/", "Jan 10, 2026", SEARCH_RESULTS[0]["link"]),
+    GameEvidence("Game Two", "2026-02-10", "Early Access", "A surprising world builder.", "https://store.steampowered.com/app/1002/", "Feb 10, 2026", SEARCH_RESULTS[1]["link"]),
+    GameEvidence("Game Three", "2026-03-10", "Full release", "An inventive exploration game.", "https://store.steampowered.com/app/1003/", "Mar 10, 2026", SEARCH_RESULTS[2]["link"]),
+]
+CANDIDATES = [
+    {"name": item.name, "editorial_source_url": item.editorial_source_url}
+    for item in EVIDENCE
 ]
 SCRIPT = f"""# Best Games of 2026
 
@@ -34,18 +44,24 @@ We ranked games by originality, critical response, and player reception.
 
 ### 1. Game One
 Release date: 2026-01-10
-The final release delivered a memorable journey.
-Source: [Official release date](https://example.com/one)
+Release status: Full release
+Store date evidence: Jan 10, 2026
+Gameplay: A tactical adventure.
+Source: [Steam page](https://store.steampowered.com/app/1001/)
 
 ### 2. Game Two
 Release date: 2026-02-10
-This game offers a surprising adventure.
-Source: [Official release date](https://example.com/two)
+Release status: Early Access
+Store date evidence: Feb 10, 2026
+Gameplay: A surprising world builder.
+Source: [Steam page](https://store.steampowered.com/app/1002/)
 
 ### 3. Game Three
 Release date: 2026-03-10
-Its creative mechanics make it stand out.
-Source: [Official release date](https://example.com/three)
+Release status: Full release
+Store date evidence: Mar 10, 2026
+Gameplay: An inventive exploration game.
+Source: [Steam page](https://store.steampowered.com/app/1003/)
 
 ## Sources
 - [Game One](https://example.com/one)
@@ -57,16 +73,19 @@ PROPOSALS = [
         "title": "The Year-Changing Game",
         "inspiration": "Which game changed the year?",
         "prompt": "Close-up hero portrait, one clear focal point, 16:9 gaming thumbnail.",
+        "overlay_text": "Best Games",
     },
     {
         "title": "Two Worlds Collide",
         "inspiration": "The final release delivered a memorable journey.",
         "prompt": "Split-screen worlds with a bright central portal as focal point, 16:9 gaming thumbnail.",
+        "overlay_text": "Two Worlds",
     },
     {
         "title": "The Final Journey",
         "inspiration": "a memorable journey",
         "prompt": "Wide cinematic landscape with one adventurer facing a bright mountain, 16:9 gaming thumbnail.",
+        "overlay_text": "Final Journey",
     },
 ]
 
@@ -177,6 +196,8 @@ class EnglishWorkflowTests(unittest.TestCase):
                 crew=writer,
                 output_path=script_path,
                 research_provider=lambda query: SEARCH_RESULTS,
+                candidate_provider=lambda topic, results: {"games": CANDIDATES},
+                game_evidence_provider=lambda candidate: next(item for item in EVIDENCE if item.name == candidate["name"]),
             )
             self.assertEqual(writer.inputs["query"], TOPIC)
             self.assertEqual(writer.inputs["research_date"], TODAY)
@@ -188,7 +209,7 @@ class EnglishWorkflowTests(unittest.TestCase):
                 crew_class=ThumbnailCrew,
                 process=FakeProcess,
             )
-            self.assertIn("natural English", thumbnail_crew.task.config["description"])
+            self.assertIn("OUTPUT LANGUAGE", thumbnail_crew.task.config["description"])
             image_client = FakeImageClient()
             image_dir = output_root / "thumbnails"
             image_paths = generate_thumbnails(
@@ -197,8 +218,9 @@ class EnglishWorkflowTests(unittest.TestCase):
                 crew=thumbnail_crew,
                 image_client=image_client,
                 image_model="simulated-image-model",
+                language="English",
             )
-            self.assertEqual(thumbnail_crew.inputs, {"script": SCRIPT.strip()})
+            self.assertEqual(thumbnail_crew.inputs, {"script": SCRIPT.strip(), "language": "English"})
             manifest = json.loads((image_dir / "manifest.json").read_text(encoding="utf-8"))
             self.assertEqual([item["title"] for item in manifest], [item["title"] for item in PROPOSALS])
             self.assertEqual(len(image_paths), 3)

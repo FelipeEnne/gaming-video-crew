@@ -9,11 +9,18 @@ from pathlib import Path
 from typing import Any
 
 from scriptwriter.validation import validate_reviewed_script
+from scriptwriter.game_evidence import GameEvidence
 
 REQUIRED_FIELDS = {"revised_script", "selected_image_path", "reason"}
 
 
-def parse_review(result: Any, manifest: list[dict[str, Any]], original_script: str) -> dict[str, str]:
+def parse_review(
+    result: Any,
+    manifest: list[dict[str, Any]],
+    original_script: str,
+    *,
+    game_evidence: list[GameEvidence] | None = None,
+) -> dict[str, str]:
     """Validate Reviewer output, selected manifest path, and preserved source URLs."""
     raw = getattr(result, "raw", result)
     text = str(raw).strip()
@@ -39,7 +46,7 @@ def parse_review(result: Any, manifest: list[dict[str, Any]], original_script: s
     revised_urls = set(re.findall(r"https?://[^\s)>]+", review["revised_script"]))
     if not source_urls.issubset(revised_urls):
         raise ValueError("Reviewer removed one or more source URLs from the original script.")
-    validate_reviewed_script(original_script, review["revised_script"])
+    validate_reviewed_script(original_script, review["revised_script"], game_evidence=game_evidence)
     return {field: review[field].strip() for field in REQUIRED_FIELDS}
 
 
