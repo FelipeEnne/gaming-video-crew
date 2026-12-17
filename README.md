@@ -19,14 +19,31 @@ CrewAI-supported model. The image model defaults to `gpt-image-2.6-sunburst`; se
 multimodal model defaults to `gpt-4o`; set `REVIEWER_MODEL` to use another
 vision-capable OpenAI model.
 
-## Generate a script
+## Run with Make
 
-From the repository root in WSL, run:
+From the repository root in WSL, build the Docker image and generate the full
+package (script, thumbnails, and reviewed document) with:
 
 ```bash
-docker build -t gaming-video-crew .
-docker run --rm --env-file .env -v "$(pwd)/outputs:/app/outputs" gaming-video-crew "Best Games of 2026"
+make
 ```
+
+The default target is `run`, and the default topic is `Best Games of 2026`.
+Set a different topic like this:
+
+```bash
+make run TOPIC="Best Indie Games of 2026"
+```
+
+To generate only the researched script, without generating thumbnails or
+calling image services, use:
+
+```bash
+make script TOPIC="Best Indie Games of 2026"
+```
+
+Both targets build the `gaming-video-crew` Docker image and save generated files
+under `outputs/`. You can build the image separately with `make build`.
 
 Open the generated script in WSL with:
 
@@ -43,15 +60,8 @@ Portuguese topics. The script includes a hook, introduction, narrative sections,
 closing, and supporting image suggestions. It distinguishes verifiable facts
 from editorial choices and cites consulted sources with links.
 
-To run only the Scriptwriter through Make, without generating thumbnails or
-calling image services, use:
-
-```bash
-make script TOPIC="Best Indie Games of 2026"
-```
-
-This is useful for checking Serper credentials and research before running the
-full workflow.
+Running `make script` is useful for checking Serper credentials and research
+before running the full workflow.
 
 ## Generate thumbnails
 
@@ -85,17 +95,25 @@ The Reviewer examines all three images alongside the script and their metadata,
 then writes `outputs/final.md` with the revised script, all three images, one
 selected thumbnail, and a reason based on visible image details.
 
-## Run the complete workflow
+## Run individual stages with Docker
 
-To run Scriptwriter → Thumbnail Designer → Reviewer in order for
-“Best Games of 2026”, use:
+The Makefile provides `build`, `script`, and `run` targets. To rerun the
+thumbnail or review stage individually against files already in `outputs/`,
+use Docker directly from the repository root in WSL:
 
 ```bash
-docker run --rm --env-file .env -v "$(pwd)/outputs:/app/outputs" gaming-video-crew --full "Best Games of 2026"
+docker run --rm --env-file .env -v "$(pwd)/outputs:/app/outputs" gaming-video-crew --thumbnails
 ```
 
-The command reports the path to `outputs/final.md` when the full run completes.
-The individual Scriptwriter, `--thumbnails`, and `--review` commands remain
+Run the Reviewer with:
+
+```bash
+docker run --rm --env-file .env -v "$(pwd)/outputs:/app/outputs" gaming-video-crew --review
+```
+
+`make run` executes Scriptwriter → Thumbnail Designer → Reviewer in order. It
+reports the path to `outputs/final.md` when the full run completes. The
+individual Scriptwriter, `--thumbnails`, and `--review` commands remain
 available to rerun a single stage using the existing files.
 
 ## Run locally
